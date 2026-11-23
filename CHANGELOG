@@ -1,3 +1,6 @@
+2026-11-23  Akkana Peck <akkana@shallowsky.com>
+	Add types, for mypy analysis.
+
 2026-11-17  Akkana Peck <akkana@shallowsky.com>
 	Plot raw and despiked speeds in the charts for track.
 	Also enable some a few new values for CSV files from Specialized fit.

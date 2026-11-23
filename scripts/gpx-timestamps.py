@@ -14,7 +14,7 @@ def add_gpx_timestamps(infile, outfile):
     trackpoints.add_bogus_timestamps()
 
     trackpoints.save_GPX(outfile)
-    print "Saved to", outfile
+    print("Saved to", outfile)
 
 if __name__ == '__main__':
     add_gpx_timestamps(sys.argv[1], sys.argv[2])

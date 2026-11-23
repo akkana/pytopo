@@ -138,6 +138,9 @@ TiledMapCollection classes must implement:
                    tiles_left, tiles_right, tiles_up, tiles_down
         """
         # Find the tile that contains the center
+        if not mapwin.center_lon or not mapwin.center_lat:
+            raise RuntimeError("Can't find tile geometry: no center coords")
+
         center_tile_x = int(self.powzoom * (mapwin.center_lon + 180) / 360)
         center_lat_rad = math.radians(mapwin.center_lat)
         center_tile_y = int(self.powzoom * (

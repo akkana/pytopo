@@ -2,14 +2,19 @@
 
 import gi
 gi.require_version('Gtk', '3.0')
-from gi.repository import Gtk
+from gi.repository import Gtk, Gdk
 
 from pytopo import MapUtils
 
+from typing import Any
+
 
 prompt_dialog = None
+prompt_dialog_prompt = None
+prompt_dialog_comment = None
 
-def prompt(prompt, comment="", name="", show_delete=False):
+
+def prompt(promptstr:str, comment:str="", name:str="", show_delete:bool=False):
     """Prompt the user for a string, returning the string.
        Returns None if the user presses CANCEL instead
        (as opposed to an empty string, which means the
@@ -17,10 +22,10 @@ def prompt(prompt, comment="", name="", show_delete=False):
        If show_delete is True, also show a Delete toggle button,
        and return a tuple where the second item is the state of the button.
     """
-    global prompt_dialog
+    global prompt_dialog, prompt_dialog_prompt, prompt_dialog_comment
 
     if not prompt_dialog:
-        prompt_dialog = Gtk.Dialog("PyTopo: %s" % prompt, None, 0,
+        prompt_dialog = Gtk.Dialog("PyTopo: %s" % promptstr, None, 0,
                                         (Gtk.STOCK_CANCEL,
                                            Gtk.ResponseType.CANCEL,
                                          Gtk.STOCK_OK,
@@ -28,7 +33,7 @@ def prompt(prompt, comment="", name="", show_delete=False):
         prompt_dialog.set_size_request(200, 150)
         prompt_dialog.vbox.set_spacing(10)
 
-        prompt_dialog_prompt = Gtk.Label(prompt)
+        prompt_dialog_prompt = Gtk.Label(promptstr)
         prompt_dialog.vbox.pack_start(prompt_dialog_prompt,
                                       False, True, 0)
 
@@ -49,7 +54,7 @@ def prompt(prompt, comment="", name="", show_delete=False):
 
     else:
         prompt_dialog_comment.set_text(comment)
-        prompt_dialog_prompt.set_text(prompt)
+        prompt_dialog_prompt.set_text(promptstr)
 
     prompt_dialog_del_btn.set_active(False)
 
@@ -79,7 +84,7 @@ def prompt(prompt, comment="", name="", show_delete=False):
         return retval
 
 
-def known_site_chooser(known_sites):
+def known_site_chooser(known_sites:list[Any]):
     """
        Prompt with the list of known sites and an entry for coordinates.
        Returns lat, lon,
@@ -117,10 +122,10 @@ def known_site_chooser(known_sites):
     dialog.coord_entry = coord_entry
 
     # make OK button the default, so Enter in the entry will trigger OK
-    okButton = dialog.get_widget_for_response(
+    ok_button = dialog.get_widget_for_response(
         response_id=Gtk.ResponseType.OK)
-    okButton.set_can_default(True)
-    okButton.grab_default()
+    ok_button.set_can_default(True)
+    ok_button.grab_default()
 
     # List store will hold name, collection-name and site object
     store = Gtk.ListStore(str, str, object)
@@ -207,7 +212,7 @@ def known_site_chooser(known_sites):
             return None
 
 
-def accept_paste(widget, event):
+def accept_paste(widget:Any, event:Any):
     """Handle middlemouse pastes over the site selection dialog.
        Ideally this would actually submit the dialog and open up
        the MapWindow.
@@ -259,7 +264,7 @@ def accept_paste(widget, event):
     return True
 
 
-def ignorecasefilter(filter_info, data):
+def ignorecasefilter(filter_info:Any, data:Any):
     """A GTK GtkFileFilter function that filters for
        a given set of extensions IGNORING CASE,
        which GTK, incredibly, does not offer in Gtk.FileFilter.
@@ -288,7 +293,8 @@ def ignorecasefilter(filter_info, data):
 
 file_read_folder = None
 
-def prompt_for_file(title=None, filter_name=None, filter_exts=None):
+def prompt_for_file(title:str|None=None, filter_name:str|None=None,
+                    filter_exts:list[str]=[]):
     global file_read_folder
 
     dialog = Gtk.FileChooserDialog(title=title,
@@ -320,7 +326,7 @@ def prompt_for_file(title=None, filter_name=None, filter_exts=None):
     return infile
 
 
-def chart_chooser_dialog(keys_available):
+def chart_chooser_dialog(keys_available:list[str]) -> list[str]:
     """Let the user choose which charts they want to see.
        Return keys_chosen.
     """
@@ -343,7 +349,7 @@ def chart_chooser_dialog(keys_available):
             if button.get_active():
                 ret.append(button.get_label())
     else:
-        ret = None
+        ret = []
 
     dialog.destroy()
     return ret
