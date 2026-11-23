@@ -5,8 +5,10 @@ from PIL.ExifTags import TAGS, GPSTAGS
 from datetime import datetime
 import os
 
+from collections.abc import Sequence
 
-def gps_from_image(img_path):
+
+def gps_from_image(img_path:str):
     """Return a dictionary of latitude, longitude, filename, maybe other values,
        or None if img_path isn't an image file,
        has no exif, or other problems.
@@ -16,11 +18,11 @@ def gps_from_image(img_path):
     except UnidentifiedImageError:
         return None
 
-    exif_data = img._getexif()
+    exif_data = img._getexif()      # type: ignore
     if not exif_data:
         return None
 
-    def DMS2dec(dms):
+    def DMS2dec(dms:Sequence[float]):
         """Convert an iterable of degrees, mins, secs to decimal degrees"""
         return dms[0] + dms[1]/60. + dms[2]/3600.
 
@@ -71,6 +73,6 @@ def gps_from_image(img_path):
 if __name__ == '__main__':
     import sys
     for f in sys.argv[1:]:
-        gps_data = get_gps_from_image(f)
+        gps_data = gps_from_image(f)
         print(gps_data)
 

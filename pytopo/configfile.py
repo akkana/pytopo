@@ -7,6 +7,11 @@ import sys
 
 from pytopo import MapUtils
 
+import glob
+
+from typing import Any
+
+
 if 'XDG_CONFIG_HOME' in os.environ:
     CONFIG_DIR = os.path.join(os.environ['XDG_CONFIG_HOME'], "pytopo")
 else:
@@ -54,7 +59,7 @@ DEGREE_FORMAT = DEFAULT_DEGREE_FORMAT
 #     [ "zabriskie", 116.475, 36.245, "dv_data" ],
 #     [ "badwater", 116.445, 36.125, "dv_data", 17 ],
 #     ]
-def exec_config_file(init_width, init_height):
+def exec_config_file(init_width:int, init_height:int) -> dict[str, Any]:
     """Load the user's .pytopo config file,
        found either in $HOME/.config/pytopo/ or $HOME/pytopo.
        Returns a dictionary with keys that may include:
@@ -88,12 +93,12 @@ def exec_config_file(init_width, init_height):
     # Now we'd better have a userfile
 
     # Initial values for the dictionary that will be returned:
-    locs = {'Collections': [3, 4],
-            'KnownSitesFormat': None,
-            'KnownSites': [],
-            'init_width': init_width,
-            'init_height': init_height
-            }
+    locs:dict[str, Any] = {'Collections': [3, 4],
+                           'KnownSitesFormat': None,
+                           'KnownSites': [],
+                           'init_width': init_width,
+                           'init_height': init_height
+                          }
     globs = {}
 
     # Import the map collection classes automatically:
@@ -123,7 +128,7 @@ from pytopo.GenericMapCollection import GenericMapCollection
     return locs
 
 
-def parse_saved_site_line(line):
+def parse_saved_site_line(line:str) -> list[Any]|None:
     """The saved sites file has lines like
        [name, longitude, latitude, [collection, [zoom]]
        e.g.
@@ -138,12 +143,11 @@ def parse_saved_site_line(line):
     hash = line.find('#')
     if hash >= 0:
         comment = line[hash+1:].strip()
-        try:
-            degree_format = FORMATPAT.search(comment).group(1)
+        match = FORMATPAT.search(comment)
+        if match:
+            degree_format = match.group(1)
             global DEGREE_FORMAT
             DEGREE_FORMAT = degree_format
-        except AttributeError:
-            pass
 
         # and remove the commend for further processing
         line = line[:hash]
@@ -195,7 +199,7 @@ def parse_saved_site_line(line):
     return ret
 
 
-def parse_unquoted_saved_site_line(line):
+def parse_unquoted_saved_site_line(line:str) -> Any:
     """parse a saved_site line where some strings may be unquoted
     """
     from io import StringIO
@@ -210,7 +214,7 @@ def parse_unquoted_saved_site_line(line):
     return ast.literal_eval(fixed_input)
 
 
-def read_saved_sites(filepath=None):
+def read_saved_sites(filepath:str='') -> list[Any]:
     """Read previously saved (favorite) sites."""
 
     # Reset to DMS format; the file can override with # FORMAT=DD
@@ -252,7 +256,7 @@ def read_saved_sites(filepath=None):
     return known_sites
 
 
-def read_tracks():
+def read_tracks() -> list[list[str]]:
     """Read in all tracks from ~/Tracks."""
     trackdir = os.path.expanduser('~/Tracks')
 
@@ -266,7 +270,7 @@ def read_tracks():
     return tracks
 
 
-def save_sites(known_sites):
+def save_sites(known_sites:list[Any]):
     """Write any new KnownSites to file.
        Should only be called from graceful exit.
     """

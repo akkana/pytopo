@@ -10,6 +10,9 @@
    (without PyTopo, you'll just get CSV).
 """
 
+from typing import Any
+
+
 # Useful keys in the resulting data
 CSV_KEYS = [ "timestamp", "latitude", "longitude", "enhanced_altitude",
              "distance", "enhanced_speed", "power", "cadence",
@@ -17,7 +20,7 @@ CSV_KEYS = [ "timestamp", "latitude", "longitude", "enhanced_altitude",
              "grade", "gps elevation", "smoothed elevation"
             ]
 
-import fitdecode
+import fitdecode        # type: ignore
 
 from datetime import datetime
 
@@ -34,7 +37,7 @@ except:
 SEMICIRCLES_TO_DEGREES = 180. / 0x80000000
 
 
-def handle_gps_point(fields, trackpoints):
+def handle_gps_point(fields:dict[str, Any], trackpoints:TrackPoints):
     """Convert the position_lat and position_long from semicircles to degrees,
        and add a trackpoint including other relevant fields.
        Return the newly created trackpoint.
@@ -62,7 +65,7 @@ def handle_gps_point(fields, trackpoints):
                                           ele=ele, timestamp=timestamp)
 
 
-def read_fit_file(filename, trackpoints=None):
+def read_fit_file(filename:str, trackpoints:TrackPoints|None=None):
     """Read a .fit file.
        Return trackpoints (if pytopo is available, else None), data
        where data is a list of dictionaries.
@@ -72,8 +75,9 @@ def read_fit_file(filename, trackpoints=None):
     if not trackpoints and 'pytopo.TrackPoints' in sys.modules:
         trackpoints = TrackPoints()
 
-    # Use the filename for the segment name
-    trackpoints.points.append(filename)
+        # Use the filename for the segment name
+    if trackpoints:
+        trackpoints.points.append(filename)
 
     with fitdecode.FitReader(filename) as fit:
         for frame in fit:
@@ -128,17 +132,12 @@ def read_fit_file(filename, trackpoints=None):
     return trackpoints, data
 
 
-def export_csv(outcsvname, data):
+def export_csv(outcsvname:str, data:list[dict[str, Any]]):
     outcsv = open(outcsvname, 'w')
     print(','.join(CSV_KEYS), file=outcsv)
 
     for fields in data:
-        out_line = ""
-        print(','.join([ str(fields[key])
-                         if key in fields
-                         else ''
-                         for key in CSV_KEYS
-                        ]),
+        print(','.join([ str(fields.get(key, '')) for key in CSV_KEYS ]),
               file=outcsv)
 
     outcsv.close()
@@ -148,7 +147,7 @@ def export_csv(outcsvname, data):
         print("Something went wrong saving CSV, sorry")
 
 
-def export_fit_file(filename, outgpxname=None, outcsvname=None):
+def export_fit_file(filename:str, outgpxname:str='', outcsvname:str=''):
     """Read a .fit file. Export to GPX and/or CSV files.
     """
     trackpoints, data = read_fit_file(filename)
@@ -157,7 +156,7 @@ def export_fit_file(filename, outgpxname=None, outcsvname=None):
         export_csv(outcsvname, data)
 
     else:
-        outcsv = None
+        outcsv = ''
 
     if outgpxname:
         if trackpoints:
@@ -172,7 +171,7 @@ def export_fit_file(filename, outgpxname=None, outcsvname=None):
                 print("Can't export trackpoints: need pytopo.TrackPoints module"
                       " or gpsbabel installed",
                       file=sys.stderr)
-                outgpxname = None
+                outgpxname = ''
         if os.path.exists(outgpxname):
             print("Saved GPX to", outgpxname)
         else:

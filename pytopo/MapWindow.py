@@ -10,23 +10,26 @@
 import sys
 
 # For mypy
-from typing import Any
+from typing import Any, TYPE_CHECKING
+from .TrackPoints import TrackPoints
 
 
 class MapWindow(object):
-    def __init__(self, _controller):
+    def __init__(self, _controller:Any):
         self.controller = _controller
+        self.trackpoints:TrackPoints|None = None
 
         # Variables to keep MyPy happy. Inheritors should define these usefully.
-        self.center_lon:float = 0.
-        self.center_lat:float = 0.
+        self.center_lon:float|None = None
+        self.center_lat:float|None = None
         self.win_width:int = 800
         self.win_height:int = 600
-        self.controller:Any = None
 
     if TYPE_CHECKING:
         def __getattr__(self, name: str) -> Any:
-            print(name, "doesn't exist in the base MapWindow")
+            pass
+        def __setattr__(self, name: str, value: Any) -> None:
+            pass
 
     def load_image_from_file(self, path):
         print("Sorry, load_image_from_file isn't defined in base MapWindow",

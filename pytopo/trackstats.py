@@ -111,19 +111,27 @@ def statistics(trackpoints: TrackPoints, halfwin:int, beta:float, metric:bool,
         if not isinstance(pt, GeoPoint):
             continue
 
-        lat, lon, ele, t = pt.lat, pt.lon, pt.ele, pt.timestamp
+        lat, lon, ele, ts = pt.lat, pt.lon, pt.ele, pt.timestamp
 
-        try:
-            t = datetime.strptime(t, '%Y-%m-%dT%H:%M:%SZ')
+        # Separated out because it's the cleanest way to make mypy happy,
+        # since mypy doesn't grok exceptions.
+        def parse_time(ts: str | None) -> datetime | None:
+            if ts is None:
+                return None
+            try:
+                return datetime.strptime(ts, '%Y-%m-%dT%H:%M:%SZ')
+            except ValueError:
+                return None
 
+        t = parse_time(ts)
+        if t is None:
+            missing_times = True
+        else:
             if not start_time:
                 start_time = t
             end_time = t
-        except:
-            t = None
-            missing_times = True
 
-        lat =  float(lat)
+        lat = float(lat)
         lon = float(lon)
         if ele:
             if metric:
@@ -221,7 +229,8 @@ def speed_from_positions(t, lat, lon, k=2):
                 lastlat = lat
                 lastlon = lon
 
-                accumulate_climb(ele)
+                if ele:
+                    accumulate_climb(ele)
 
             else:
                 # If we're considered stopped, don't update lastlat/lastlon.
@@ -250,17 +259,25 @@ def speed_from_positions(t, lat, lon, k=2):
     # Smoothing eles will fail if there are no eles or if numpy isn't there.
     smoothed_eles: Any
     try:
-        # Used to have this:
         smoothed_eles = smooth(eles, halfwin, beta)
-        # This might make mypy happy
-        # smoothed_eles = [float(v) for v in arr]
+        '''
+        Might be interesting to look into filling the None gaps with
+        a normalized convolution:
+        valid = ~np.isnan(varr)
+        filled = np.where(valid, varr, 0.0)
+        # ...pad both arrays the same way as s, then:
+        num = np.convolve(w, s_filled, mode='valid')
+        den = np.convolve(w, s_valid.astype(float), mode='valid')
+        smoothed = num / den   # NaN only where a window has no valid points
+        '''
     except (TypeError, NameError):
         smoothed_eles = []
+
 
     # if missing_times:
     #     print("Some points don't have times! Can't calculate speed")
 
-    out = {}
+    out:dict[str, Any] = {}
     if start_time:
         out['Start time'] = start_time
     if end_time:
@@ -374,7 +391,7 @@ def tot_climb(arr:Iterable[float]) -> tuple[float, float, float]:
     return tot, lowest, highest
 
 
-def smooth(vals:npt.ArrayLike, halfwin:int, beta:float
+def smooth(vals:Sequence[float | None], halfwin:int, beta:float
            ) -> npt.NDArray[np.float64]:
     """ Kaiser window smoothing."""
     varr = np.asarray(vals, dtype=np.float64) # explicit array to make mypy happy
@@ -464,8 +481,7 @@ def analyze_track(trackfile:str, args:argparse.Namespace):
     return out
 
 
-def collect_stats(trackpoints:TrackPoints, near_track:int,
-                  use_metric:bool):
+def collect_stats(trackpoints:TrackPoints, near_track:int, use_metric:bool):
     """Build up data dictionaries for the charts we know about.
        Used for plotting charts.
     """
@@ -487,13 +503,13 @@ def collect_stats(trackpoints:TrackPoints, near_track:int,
     # and one after just in case.
     datafile = None
     for offset in [0, -1, 1]:
-        if (isinstance(trackpoints.points[near_track + offset], Path) and
-            trackpoints.points[near_track + offset].suffix.lower() == '.csv'):
-            datafile = trackpoints.points[near_track + offset]
+        pt = trackpoints.points[near_track + offset]
+        if (isinstance(pt, Path) and pt.suffix.lower() == '.csv'):
+            datafile = pt
             break
 
     datadics: dict[str, dict[str, Any]] = {}
-    times = []
+    times:list[datetime|None] = []
     i = near_track
     while True:
         try:
@@ -501,7 +517,10 @@ def collect_stats(trackpoints:TrackPoints, near_track:int,
             if not isinstance(pt, GeoPoint):
                 i += 1    # Next trackpoint
                 continue
-            times.append(datetime.fromisoformat(pt.timestamp))
+            if pt.timestamp:
+                times.append(datetime.fromisoformat(pt.timestamp))
+            else:
+                times.append(None)
             if pt.ele:
                 if 'elevation' not in datadics:
                     if use_metric:

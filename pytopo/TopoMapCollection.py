@@ -22,7 +22,7 @@ class TopoMapCollection(TiledMapCollection):
     Some variants can toggle between more than one scale (series).
     """
 
-    def __init__(self, _name:str, _location:str, _series:str,
+    def __init__(self, _name:str, _location:str, _series:float,
                  _tile_w:int, _tile_h:int,
                  _ser7prefix:str="012t", _ser15prefix:str="024t",
                  _img_ext:str=".gif"):
@@ -42,6 +42,12 @@ class TopoMapCollection(TiledMapCollection):
         self.ser7prefix = _ser7prefix
         self.ser15prefix = _ser15prefix
         self.img_ext = _img_ext
+
+        # We need to keep a pointer to the map window for redrawing
+        # when downloaded tiles come in.
+        # Typed as Any because base MapWindow doesn't have a lot of the
+        # attributes derived classes do, which mypy doesn't tolerate.
+        self.mapwin: MapWindow|None = None
 
         # _correction because Topo1 maps aren't in WGS 84.
         # Right now these numbers are EMPIRICAL and inaccurate.
@@ -110,7 +116,10 @@ class TopoMapCollection(TiledMapCollection):
 
         if not os.access(filename, os.R_OK):
             return None, x_off, y_off, filename
-        pixbuf = MapWindow.load_image_from_file(filename)
+        if self.mapwin:
+            pixbuf = self.mapwin.load_image_from_file(filename)
+        else:
+            pixbuf = None
 
         return pixbuf, x_off, y_off, filename
 
@@ -147,7 +156,7 @@ class TopoMapCollection(TiledMapCollection):
                 if self.Debug:
                     print(mapdir, name, ": wrapping mapdir coordinates -x", end=' ')
                     print(maplon)
-                maplon = str(int(maplon) + 1)
+                maplons = str(int(maplon) + 1)
         if x > grid:
             x = 1
             xdir = xdir - 1
@@ -155,8 +164,8 @@ class TopoMapCollection(TiledMapCollection):
                 xdir = 8
                 if self.Debug:
                     print(mapdir, name, ": wrapping mapdir coordinates +x", end=' ')
-                    print(maplon)
-                maplon = str(int(maplon) - 1)
+                    print(maplons)
+                maplons = str(int(maplon) - 1)
 
         if y > grid:
             y = 1
@@ -166,7 +175,7 @@ class TopoMapCollection(TiledMapCollection):
                 if self.Debug:
                     print(mapdir, name, ": wrapping mapdir coordinates +y", end=' ')
                     print(maplat)
-                maplat = str(int(maplat) - 1)
+                maplats = str(int(maplat) - 1)
 
         if y < 1:
             y = grid
@@ -176,7 +185,7 @@ class TopoMapCollection(TiledMapCollection):
                 if self.Debug:
                     print(mapdir, name, ": wrapping mapdir coordinates -y", end=' ')
                     print(maplat)
-                maplat = str(int(maplat) + 1)
+                maplats = str(int(maplat) + 1)
 
         # We're ready to piece the filename back together!
         newpath = os.path.join(collecdir,
@@ -191,7 +200,10 @@ class TopoMapCollection(TiledMapCollection):
                 print("  Can't open", newpath)
             return None, newpath
 
-        pixbuf = MapWindow.load_image_from_file(newpath)
+        if self.mapwin:
+            pixbuf = self.mapwin.load_image_from_file(newpath)
+        else:
+            pixbuf = None
         return pixbuf, newpath
 
     #
@@ -260,7 +272,7 @@ class TopoMapCollection(TiledMapCollection):
         """Get the coordinates of the top left corner of the map."""
         minlong = 181
         maxlat = -91
-        topleftdir = None
+        topleftdir = ''
 
         mapdirs = os.listdir(self.location)
         # mapdirs.sort()
@@ -318,8 +330,9 @@ Topo2MapCollection: data from local-area Topo! packages that
    (collection_name, directory_path, file_prefix, tile_w, tile_h):
     """
 
-    def __init__(self, _name, _location, _prefix, _tile_w, _tile_h):
+    def __init__(self, _name:str, _location:str, _prefix:str,
+                 _tile_w:int, _tile_h:int):
         TopoMapCollection.__init__(self, _name, _location, 7.5,
                                    _tile_w, _tile_h,
-                                   _ser7prefix=_prefix, _ser15prefix=None,
+                                   _ser7prefix=_prefix, _ser15prefix='',
                                    _img_ext=".jpg")

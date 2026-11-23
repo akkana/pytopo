@@ -4,7 +4,7 @@
 
 import sys, os
 
-from trackstats import analyze_track, parse_trackstat_args
+from .trackstats import analyze_track, parse_trackstat_args
 
 try:
     import pylab as plt

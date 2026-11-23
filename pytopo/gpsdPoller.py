@@ -11,9 +11,12 @@ import gps
 import time
 import threading
 
+from typing import Callable
+
 
 class GpsdPoller(threading.Thread):
-    def __init__(self, polltime=10, callback=None):
+    def __init__(self, polltime:float=10,
+                 callback: Callable[[gps.gps], object] | None = None) -> None:
         """Poll time is in seconds.
            Callback has one argument: a gps.gpsd object.
         """

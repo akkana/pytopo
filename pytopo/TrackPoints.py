@@ -5,7 +5,10 @@
 """Parsing and handling of GPS track files in pytopo.
 """
 
-from __future__ import print_function
+# Python 3.13 can't understand types that are defined as classes
+# earlier in the same file. Quoting them makes mypy happy.
+# This is apparently fixed in 3.14.
+from __future__ import annotations
 
 import os, sys
 import xml.dom.minidom
@@ -518,6 +521,7 @@ class TrackPoints(object):
            find a matching child (see previous function)
            and return the text inside.
         """
+        node = None
         if childname:
             nodes = self.find_matching_children(innode, childname)
             if nodes:

@@ -10,6 +10,8 @@ from __future__ import print_function
 import os
 import math
 
+# For mypy
+from .MapWindow import MapWindow
 from typing import Any
 
 
@@ -30,7 +32,7 @@ __init__, get_maplet, draw_map.
         # Some MapCollections do their own drawing.
         # To do that, they need a MapWindow object.
         # Be sure to set this!
-        self.mapwin = None
+        self.mapwin:MapWindow|None = None
 
         # Opacity defaults to 1, but some subclasses may define
         # ways of drawing with less than full opacity.
