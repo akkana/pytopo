@@ -14,6 +14,7 @@ from pytopo.ui_gtk.MapWindowGTK import MapWindowGTK
 from pytopo import MapUtils
 from pytopo.imggps import gps_from_image
 from pytopo.TrackPoints import TrackPoints, BoundingBox
+from pytopo.MapWindow import MapWindow
 
 import pytopo.configfile as configfile
 
@@ -28,6 +29,8 @@ import collections
 import glob
 import gc
 import xml.parsers.expat
+
+from typing import Any
 
 import gi
 gi.require_version('Gtk', '3.0')
@@ -51,12 +54,12 @@ class MapViewerGTK(object):
         self.KnownTracks = []
         self.init_width = 800
         self.init_height = 600
-        self.default_collection = None
+        self.default_collection = ''
         self.needs_saving = False
 
-        self.reload_tiles = False
+        self.reload_tiles:float|bool = False
 
-        self.Debug = False
+        self.Debug = 0
 
     @staticmethod
     def get_version():
@@ -121,14 +124,14 @@ to standard output.
         sys.exit(1)
 
     @classmethod
-    def error_out(cls, errstr):
+    def error_out(cls, errstr:str):
         """Print an error and exit cleanly."""
         print("===============")
         print(errstr)
         print("===============\n")
         MapViewerGTK.miniUsage()
 
-    def append_known_site(self, site):
+    def append_known_site(self, site:Any):
         """Append the given site to KnownSites."""
         self.KnownSites.append(site)
         self.needs_saving = True
@@ -158,7 +161,7 @@ to standard output.
             print(" ", track[0])
         sys.exit(0)
 
-    def find_collection(self, collname):
+    def find_collection(self, collname:str):
         """Find a collection with the given name."""
 
         # Make sure collname is a MapCollection we know about:
@@ -173,7 +176,7 @@ to standard output.
 
         return None
 
-    def track_select(self, mapwin):
+    def track_select(self, mapwin:MapWindow):
         """Show a dialog giving a choice of known tracks.
         """
         dialog = Gtk.Dialog("Tracks", None, 0,
@@ -220,7 +223,7 @@ to standard output.
             dialog.destroy()
         return False
 
-    def use_coordinates(self, lat, lon, mapwin):
+    def use_coordinates(self, lat:float, lon:float, mapwin:MapWindow):
         """Center the map on the given coordinates"""
         if not mapwin.collection:
             collection = self.find_collection(self.default_collection)
@@ -232,7 +235,7 @@ to standard output.
         mapwin.pin_lon = lon
         # mapwin.draw_map()
 
-    def use_site(self, site, mapwin):
+    def use_site(self, site:Any, mapwin:MapWindow):
         """Given a starting site, center the map on it and show the map.
            Returns true for success.
         """
@@ -261,7 +264,7 @@ to standard output.
 
         return True
 
-    def parse_help_args(self, args):
+    def parse_help_args(self, args:list[str]):
         """Check the argument list for anything that should just
            print help and not pop up any window.
         """
@@ -276,7 +279,7 @@ to standard output.
                 elif args[0] == "-p":
                     self.print_sites()
 
-    def parse_args(self, mapwin, args):
+    def parse_args(self, mapwin:MapWindow, args:list[str]):
         """Parse runtime arguments."""
 
         args = args[1:]
@@ -299,7 +302,7 @@ to standard output.
                 elif args[0] == "-g":
                     try:
                         import socket
-                        from gpsdPoller import GpsdPoller
+                        from pytopo.gpsdPoller import GpsdPoller
                         # mapwin.gps_poller = GpsdPoller(10, self.gps_poll)
                         mapwin.gps_poller = GpsdPoller(10, mapwin.gpsd_callback)
                     except ImportError as e:
@@ -318,7 +321,7 @@ to standard output.
                     if len(args) < 2:
                         print("-c must specify collection")
                         self.miniUsage()
-                    window.add_title(args[1])
+                    mapwin.add_title(args[1])
                     mapwin.collection = self.find_collection(args[1])
                     if mapwin.collection is None:
                         self.error_out("Can't find a map collection called "
@@ -330,7 +333,7 @@ to standard output.
                     if len(args) < 2:
                         print("-c must specify overlay collection")
                         self.miniUsage()
-                    window.add_title("(%s)" % args[1])
+                    mapwin.add_title("(%s)" % args[1])
                     overlay = self.find_collection(args[1])
                     if overlay is None:
                         self.error_out("Can't find a map collection called "
@@ -382,7 +385,8 @@ to standard output.
                     # Is it the name of a track file?
                     try:
                         bbox = mapwin.trackpoints.read_track_file(args[1])
-                        files_bbox.union(bbox)
+                        if bbox:
+                            files_bbox.union(bbox)
                         mapwin.add_title(args[1])
                     except IOError:
                         print("Can't read track file", args[1])
@@ -409,7 +413,8 @@ to standard output.
                 # Is it a track or other GIS data file?
                 try:
                     bbox = mapwin.trackpoints.read_track_file(args[0])
-                    files_bbox.union(bbox)
+                    if bbox:
+                        files_bbox.union(bbox)
                     mapwin.add_title(args[0])
                     args = args[1:]
                     continue
@@ -691,7 +696,7 @@ Please specify either a site or a file containing geographic data.""")
         if 'user_agent' in settings:
             pytopo.user_agent = settings['user_agent']
 
-    def main(self, pytopo_args):
+    def main(self, pytopo_args:list[str]):
         """The main execution routine for the pytopo GUI app."""
         self.exec_config_file()
 
@@ -756,7 +761,6 @@ Please specify either a site or a file containing geographic data.""")
         # write threading to load data files into the mapwin.
         GLib.timeout_add(100, lambda: self.read_args(mapwin, pytopo_args))
         # GLib.idle_add(lambda: self.read_args(mapwin, pytopo_args))
-        # mapwin.add_draw_function(lambda: self.read_args(mapwin, pytopo_args))
 
         mapwin.show_window(self.init_width, self.init_height)
 

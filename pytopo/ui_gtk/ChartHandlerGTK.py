@@ -26,6 +26,8 @@ from datetime import datetime, timedelta, UTC
 
 import sys
 
+from typing import Any
+
 
 INIT_WIDTH = 800
 INIT_HEIGHT = 600
@@ -46,7 +48,9 @@ ALIGN_CENTER = 0
 
 class ChartHandlerGTK:
 
-    def __init__(self, map2chartqueue, chart2mapqueue):
+    def __init__(self,
+                 map2chartqueue:queue.Queue[Any]|None,
+                 chart2mapqueue:queue.Queue[Any]|None):
         self.charts = {}
         self.map2chartqueue = map2chartqueue
         self.chart2mapqueue = chart2mapqueue
@@ -161,7 +165,8 @@ class ChartHandlerGTK:
         # Figure out the time corresponding to where the mouse was pressed
         timestamp = first_timestamp \
             + timedelta(seconds=(event.x - LEFTMARGIN) * secrange / chartwidth)
-        self.chart2mapqueue.put(("click", timestamp, UTC))
+        if self.chart2mapqueue:
+            self.chart2mapqueue.put(("click", timestamp, UTC))
 
         self.vline = timestamp
 
@@ -246,8 +251,8 @@ class ChartHandlerGTK:
         # for color in [ '#1f77b4', '#ff7f0e', '#2ca02c', '#d62728', '#9467bd',
         #                '#8c564b', '#e377c2', '#7f7f7f', '#bcbd22', '#17becf' ]:
         # They're not very contrasty, though. Revisit this issue.
-        for color in [ 'blue', 'red', 'green', 'purple', 'cyan' ]:
-            if rgba.parse(color):
+        for colorname in [ 'blue', 'red', 'green', 'purple', 'cyan' ]:
+            if rgba.parse(colorname):
                 COLORS.append((rgba.red, rgba.green, rgba.blue))
 
         # Fill the background
@@ -503,7 +508,8 @@ class ChartHandlerGTK:
 
         if not self.charts:
             # print(win.ylabel, "was the last chart: quitting GTK session")
-            self.chart2mapqueue.put("exiting")
+            if self.chart2mapqueue:
+                self.chart2mapqueue.put("exiting")
             Gtk.main_quit()
 
 
@@ -533,6 +539,6 @@ if __name__ == '__main__':
             "2026-08-21T14:23:56Z": "69",
         } }
 
-    chartthread = ChartThreadGTK(None)
+    chartthread = ChartHandlerGTK(None, None)
     # win = chartthread.make_chart(dummydata)
 

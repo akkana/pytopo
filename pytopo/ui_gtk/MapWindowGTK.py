@@ -15,7 +15,7 @@ from gi.repository import GLib
 from gi.repository import Gio
 from gi.repository import GObject
 from gi.repository import GdkPixbuf
-from gi.repository import Pango, PangoCairo
+from gi.repository import Pango, PangoCairo, cairo
 
 from pytopo import MapUtils
 from pytopo.MapWindow import MapWindow
@@ -43,12 +43,7 @@ import threading
 import queue
 import signal
 
-try:
-    # Python 3:
-    from urllib.request import urlretrieve
-except ImportError:
-    # Python 2:
-    from urllib import urlretrieve
+from urllib.request import urlretrieve
 
 import math
 from collections import OrderedDict
@@ -61,6 +56,9 @@ from enum import Enum
 # solely RGB. Use colorsys instead.
 import colorsys
 
+from typing import Any, Callable
+from collections.abc import Sequence
+
 import traceback
 
 GPS_MARKER_RADIUS=10
@@ -71,15 +69,18 @@ class TrackColor(Enum):
     SPEED_COLORS     = 2
     ELEVATION_COLORS = 3
 
+ColorRGB = tuple[float, float, float]
+ColorRGBA = tuple[float, float, float, float]
+ColorTuple = ColorRGB | ColorRGBA
 
-def is_color(color):
+def is_color(color:Sequence[float]) -> bool:
     try:
         return len(color) == 3
     except:
         return False
 
 
-def colorize_by_value(val):
+def colorize_by_value(val:float) -> ColorRGB:
     """val is a float between 0 and 1.
        Return a color (a triplet of floats between 0 and 1)
        from a smooth gradient between blue (low) and red (high).
@@ -112,7 +113,7 @@ but if you want to, contact me and I'll help you figure it out.)
         ("By Speed", TrackColor.SPEED_COLORS)
     ])
 
-    def __init__(self, _controller):
+    def __init__(self, _controller:Any):
         """Initialize variables, but don't create the window yet."""
 
         # Save a reference to the PyTopo object that created this window.
@@ -130,20 +131,23 @@ but if you want to, contact me and I'll help you figure it out.)
         # Any overlaid collections.
         self.overlays = []
 
-        self.center_lon = None
-        self.center_lat = None
-        self.cur_lon = None
-        self.cur_lat = None
-        self.trackpoints = None
+        self.center_lon:float|None = None
+        self.center_lat:float|None = None
+        self.cur_lon:float|None = None
+        self.cur_lat:float|None = None
+        self.trackpoints:TrackPoints|None = None
         self.show_waypoints = True
         self.show_labels = True
         self.drawing_track = False
-        self.selected_track = None
+        self.selected_track:int|None = None
         self.selected_waypoint = None
         self.selected_trackpoints = []
 
         # By default, each track is a different colors
         self.track_colorize = TrackColor.SEPARATE_COLORS
+
+        # The current color
+        self.track_color:ColorTuple|None = None
 
         # No redraws initially scheduled
         self.redraw_scheduled = False
@@ -174,10 +178,10 @@ but if you want to, contact me and I'll help you figure it out.)
         self.markerpath = str(
             importlib.resources.files('pytopo').joinpath(
                 'resources/blue-marker.svg'))
-        self.marker_svg_bytes = None
+        self.marker_svg_bytes = b''
 
-        self.pin_lon = 0
-        self.pin_lat = 0
+        self.pin_lon:float|None = None
+        self.pin_lat:float|None = None
         self.pin_xoff = -4
         self.pin_yoff = -12
 
@@ -189,10 +193,8 @@ but if you want to, contact me and I'll help you figure it out.)
         # Which is a good thing since there's currently no way to change it.
         self.map_save_dir = os.path.expanduser("~/Topo/")
 
-        # X/Gtk graphics variables we need:
-        self.drawing_area = 0
-        # GTK2: X GC
-        self.xgc = None
+        self.drawing_area:Gtk.DrawingArea|None = None
+
         # GTK3: all drawing is done through a Cairo context, cr.
         self.cr = None
 
@@ -210,16 +212,6 @@ but if you want to, contact me and I'll help you figure it out.)
         # Flags that affect how we handle mouse events:
         # Are we in the middle of dragging the map?
         self.is_dragging = False
-
-        # Are we making a rubber-band selection?
-        # If so, is_rubberbanding may be set to a list or tuple:
-        # (function to call, arguments ...)
-        # indicating what to do when the rubberbanding is finished,
-        # e.g. (save_GPX, outfile)
-        self.is_rubberbanding = False
-        # These are used to draw the rubberbanding box:
-        self.x_last_drag = None
-        self.y_last_drag = None
 
         # The timeout for long press events
         self.press_timeout = None
@@ -279,22 +271,14 @@ but if you want to, contact me and I'll help you figure it out.)
         self.chart2mapqueue = None
         self.map2chartqueue = None
 
-    def add_title(self, moretitle):
+    def add_title(self, moretitle:str):
         self.title = "%s %s" % (self.title, os.path.basename(moretitle))
 
-    def add_overlay(self, overlay, opacity=.4):
+    def add_overlay(self, overlay:Any, opacity:float=.4):
         overlay.opacity = opacity
         self.overlays.append(overlay)
 
-    def add_draw_function(self, draw_fcn):
-        """Add a function that will be called when we get a draw signal
-           for the window. The function will only be run once and then
-           will be removed from the queue.
-           XXX This isn't currently used, because it blocks the main thread.
-        """
-        self.draw_functions.append(draw_fcn)
-
-    def time_as_local(self, t):
+    def time_as_local(self, t:str|datetime) -> str:
         """Show timestamp as a local time (HH:MM).
            Can take either an ISO format time or a datetime.
         """
@@ -303,7 +287,7 @@ but if you want to, contact me and I'll help you figure it out.)
         return t.astimezone(self.localtz).strftime('%H:%M')
 
 
-    def show_window(self, init_width, init_height):
+    def show_window(self, init_width:int, init_height:int):
         """Create the initial window."""
         self.win = Gtk.Window()
         self.win.set_name(self.title)
@@ -376,17 +360,17 @@ but if you want to, contact me and I'll help you figure it out.)
             return
         self.drawing_area.queue_draw()
 
-    def idle_add(self, fcn, *args):
-        def run_once():
+    def idle_add(self, fcn:Callable[..., Any], *args) -> int:
+        def run_once() -> bool:
             try:
                 fcn(*args)
             except Exception:
-                print("idle callback %s failed",
+                print("idle callback %s failed" %
                       getattr(fcn, "__name__", fcn), file=sys.stderr)
             return False
         return GLib.idle_add(run_once)
 
-    def gpsd_callback(self, gpsd):
+    def gpsd_callback(self, gpsd:Any):
         """Update the map given the GPS location"""
         # gpsd.fix.mode is 1 if no fix, 2 for a 2d fix, 3 for a 3d fix.
         # mentioned in passing on http://www.catb.org/gpsd/client-howto.html
@@ -566,8 +550,8 @@ but if you want to, contact me and I'll help you figure it out.)
         self.redraw_scheduled = True
         GLib.timeout_add(1000, self.force_redraw)
 
-    def contrasting_color(self, color):
-        """Takes a color triplet (values between 0 and 1)
+    def contrasting_color(self, color:ColorTuple) -> ColorTuple:
+        """Takes a color triplet (values between 0 and 1) or quad (with alpha)
            and converts it to a similar saturation and value but different hue
         """
         if not color:
@@ -583,12 +567,14 @@ but if you want to, contact me and I'll help you figure it out.)
             return newcolor
         return (*newcolor, color[3])
 
-    def draw_trackpoint_segment(self, start, linecolor, linewidth=2,
-                                linestyle=None):
+    def draw_trackpoint_segment(self, start:int, linecolor:ColorTuple,
+                                linewidth:int=2, linestyle:Any=None):
         """Draw a trackpoint segment, starting at the given index.
            Stop drawing if we reach another start string, and return the index
            of that string. Return None if we reach the end of the list.
         """
+        if not self.cr:
+            return
         if self.track_colorize == TrackColor.SEPARATE_COLORS and \
            is_color(linecolor):
             self.cr.set_source_rgb (*linecolor)
@@ -649,7 +635,7 @@ but if you want to, contact me and I'll help you figure it out.)
             cur_x = x
             cur_y = y
 
-    def select_track(self, trackindex):
+    def select_track(self, trackindex:int|None):
         """Mark a track as active."""
         if self.controller.Debug:
             # Test against None specifically, else we won't be able
@@ -665,7 +651,7 @@ but if you want to, contact me and I'll help you figure it out.)
 
     def draw_trackpoints(self):
         """Draw any trackpoints that are currently visible."""
-        if not self.trackpoints:
+        if not self.trackpoints or not self.collection:
             return
 
         # Now draw any trackpoints or waypoints that are visible.
@@ -725,7 +711,9 @@ but if you want to, contact me and I'll help you figure it out.)
                                         offsets=(1, 1))
 
 
-    def find_nearest_trackpoint(self, x, y):
+    def find_nearest_trackpoint(self, x:int, y:int) -> tuple[int|None, int|None,
+                                                             int|None,
+                                                             list[str]|None]:
         """Find the indices of the beginning of the nearest track,
            the nearest point on that track,
            and the nearest waypoint (if any) to a given x, y point.
@@ -745,6 +733,10 @@ but if you want to, contact me and I'll help you figure it out.)
         nearest_point = None
         nearest_waypoint = None
         enclosing_polygons = None
+
+        if not self.drawing_area:
+            return None, None, None, None,
+        # Shouldn't happen, but keep mypy happy
 
         halfwidth, halfheight = \
             [s / 2 for s in self.drawing_area.get_window().get_geometry()[2:4]]
@@ -785,15 +777,15 @@ but if you want to, contact me and I'll help you figure it out.)
         if self.trackpoints.waypoints:
             smallest_dist = CLOSE * 8
             lastpt = None
-            for i, pt in enumerate(self.trackpoints.waypoints):
-                if not isinstance(pt, GeoPoint):
+            for i, wpt in enumerate(self.trackpoints.waypoints):
+                if not isinstance(wpt, GeoPoint):
                     lastpt = None
                     continue
-                d = closer_dist(pt, smallest_dist, lastpt)
+                d = closer_dist(wpt, smallest_dist, lastpt)
                 if d:
                     smallest_dist = d
                     nearest_waypoint = i
-                lastpt = pt
+                lastpt = wpt
 
         # Find closest track and index of the closest point on the track
         if len(self.trackpoints.points) > 0:
@@ -849,6 +841,8 @@ but if you want to, contact me and I'll help you figure it out.)
         """
         # draw_overlays is sometimes called from outside draw_map,
         # so make sure there's a cairo context:
+        if not self.collection:
+            return
         if not self.cr:
             self.cr = self.drawing_area.get_window().cairo_create()
         self.collection.draw_attribution(self)
@@ -960,6 +954,11 @@ but if you want to, contact me and I'll help you figure it out.)
         #
         ###################################################################
 
+        # Just for mypy, sigh
+        if not self.center_lat or not self.center_lon \
+           or not self.collection or not self.drawing_area:
+            return
+
         # Define constants
         # Req = 6.3781370e+06   # WGS-84 earth equatorial radius (meters)
         # esq = 6.694380e-03    # WGS-84 square of eccentricity of earth
@@ -974,7 +973,7 @@ but if you want to, contact me and I'll help you figure it out.)
         cos_lat = math.cos(lat_rad)
         R_meters = Req/math.sqrt(1 - esq*sin_lat_sq)             # earth radius (m)
         R_miles = R_meters/(0.0254*12*5280)                      # earth radius (miles)
-        R_km = R_meters/1000	                                 # earth radius (km)
+        R_km = R_meters/1000                                     # earth radius (km)
         xscale_deg = self.collection.xscale                      # pixels per degree
         xscale_mi = xscale_deg*360/(2*math.pi*R_miles*cos_lat)   # pixels per mile
         xscale_km = xscale_deg*360/(2*math.pi*R_km*cos_lat)      # pixels per km
@@ -1031,7 +1030,8 @@ but if you want to, contact me and I'll help you figure it out.)
                             box_width, box_height,
                             self.bg_scale_color)
 
-        def draw_scale_bar(y, barlength, nticks, label, textwidth, textheight):
+        def draw_scale_bar(y, barlength:int, nticks:int, label:str,
+                           textwidth:int, textheight:int):
             HALFTIC = 3
             TEXTPAD = 10
             x0 = x_center - barlength/2
@@ -1061,7 +1061,7 @@ but if you want to, contact me and I'll help you figure it out.)
         self.zoom_in_Y1 = 10
         self.zoom_out_Y1 = self.zoom_in_Y1 + self.zoom_btn_size * 2
 
-        textoffset = self.zoom_btn_size / 5
+        textoffset = self.zoom_btn_size // 5
 
         self.set_color(self.grid_color)
 
@@ -1073,15 +1073,15 @@ but if you want to, contact me and I'll help you figure it out.)
                             self.zoom_btn_size, self.zoom_btn_size,
                             color=self.grid_color)
 
-        midpointx = self.zoom_X1 + self.zoom_btn_size / 2
+        midpointx = self.zoom_X1 + self.zoom_btn_size // 2
         # Draw the -
-        midpointy = self.zoom_out_Y1 + self.zoom_btn_size / 2
+        midpointy = self.zoom_out_Y1 + self.zoom_btn_size // 2
         self.draw_line(self.zoom_X1 + textoffset, midpointy,
                        self.zoom_X1 + self.zoom_btn_size - textoffset,
                        midpointy)
 
         # Draw the +
-        midpointy = self.zoom_in_Y1 + self.zoom_btn_size / 2
+        midpointy = self.zoom_in_Y1 + self.zoom_btn_size // 2
         self.draw_line(self.zoom_X1 + textoffset, midpointy,
                        self.zoom_X1 + self.zoom_btn_size - textoffset,
                        midpointy)
@@ -1089,7 +1089,7 @@ but if you want to, contact me and I'll help you figure it out.)
                        midpointx,
                        self.zoom_in_Y1 + self.zoom_btn_size - textoffset)
 
-    def was_click_in_zoom(self, x, y):
+    def was_click_in_zoom(self, x:int, y:int) -> int:
         """Do the coordinates fall within the zoom in or out buttons?
         """
         if x < self.zoom_X1 or x > self.zoom_X1 + self.zoom_btn_size:
@@ -1103,7 +1103,7 @@ but if you want to, contact me and I'll help you figure it out.)
         # Must be between buttons
         return 0
 
-    def was_click_in_gps(self, event_x, event_y):
+    def was_click_in_gps(self, event_x:int, event_y:int) -> bool:
         """Was the click over the blue GPS circle? True or False.
         """
         if not self.last_gpsd or not self.last_gpsd.fix:
@@ -1113,7 +1113,11 @@ but if you want to, contact me and I'll help you figure it out.)
         return (abs(event_x - gps_x) < GPS_MARKER_RADIUS and
                 abs(event_y - gps_y) < GPS_MARKER_RADIUS)
 
-    def print_location(self, widget=None):
+    def print_location(self, widget:Gtk.Widget|None=None):
+        if not self.cur_lon or not self.cur_lat:
+            print("Location is not set")
+            return
+
         print()
         print("%30s  (decimal degrees, use for saved.sites)" % \
             MapUtils.coord2str_dd(self.cur_lon, self.cur_lat))
@@ -1126,7 +1130,11 @@ but if you want to, contact me and I'll help you figure it out.)
             (MapUtils.dec_deg2deg_min(self.cur_lon),
              MapUtils.dec_deg2deg_min(self.cur_lat)))
 
-    def zoom_to(self, zoomlevel):
+    def zoom_to(self, zoomlevel:int):
+        if not self.collection or not self.cur_lon or not self.cur_lat \
+           or not self.center_lon or not self.center_lat:
+            return
+
         try:
             if zoomlevel > self.collection.maxzoom:
                 print("Can't zoom to more than", self.collection.maxzoom,
@@ -1153,15 +1161,19 @@ but if you want to, contact me and I'll help you figure it out.)
         self.text_overlays = []
         self.force_redraw()
 
-    def zoom(self, widget=None, amount=1):
+    def zoom(self, widget:Any=None, amount:int=1):
         """Zoom the map by the given amount: positive to zoom in, negative out.
            Be sure to pass amount as a named argument, amount=X
            otherwise it will be taken as the (unused) widget argument.
         """
-        self.zoom_to(self.collection.zoomlevel + amount)
+        if self.collection:
+            self.zoom_to(self.collection.zoomlevel + amount)
 
-    def scroll_event(self, button, event):
+    def scroll_event(self, button:Any, event:Any):
         """Zoom in or out in response to mousewheel events."""
+        if not self.controller or not self.collection:
+            return
+
         if event.direction != Gdk.ScrollDirection.UP and \
            event.direction != Gdk.ScrollDirection.DOWN:
             return False
@@ -1194,7 +1206,7 @@ but if you want to, contact me and I'll help you figure it out.)
         self.force_redraw()
         return True
 
-    def toggle_track_drawing(self, mode):
+    def toggle_track_drawing(self, mode:Any):
         """Toggle whether tracks are drawn."""
         if self.drawing_track:
             self.force_redraw()
@@ -1207,8 +1219,12 @@ but if you want to, contact me and I'll help you figure it out.)
 
         self.drawing_track = not self.drawing_track
 
-    def context_menu(self, event):
+    def context_menu(self, event:Any):
         """Create a context menu. This is called anew on every right-click."""
+
+        if not self.collection:
+            print("No collection, not showing context menu")
+            return
 
         SEPARATOR = "---"
 
@@ -1227,9 +1243,12 @@ but if you want to, contact me and I'll help you figure it out.)
         else:
             draw_track_label = "Draw a new track"
 
+        if not self.cur_lon or not self.cur_lat:
+            curloc = "No location!"
+        else:
+            curloc = MapUtils.coord2str_dd(self.cur_lon, self.cur_lat)
         contextmenu = OrderedDict([
-            (MapUtils.coord2str_dd(self.cur_lon, self.cur_lat),
-             self.print_location),
+            (curloc, self.print_location),
             # ("(%d, %d)" % (self.context_x, self.context_y), None),
             ('    Zoom level: %d' % self.collection.zoomlevel, None),
             ("Open track file...", self.prompt_for_track_file),
@@ -1320,35 +1339,44 @@ but if you want to, contact me and I'll help you figure it out.)
             # Not since the epoch.
         menu.popup(None, None, None, None, button, t)
 
-    def change_track_colorize(self, widget, whichcolorize):
+    def change_track_colorize(self, widget:Any, whichcolorize:TrackColor):
         self.track_colorize = whichcolorize
         self.force_redraw()
 
     def change_collection(self, widget, name):
+        newcoll = self.controller.find_collection(name)
+        if not newcoll:
+            print("Couldn't find a collection named '%s'" % name)
+            return
+
         if self.collection:
             savezoom = self.collection.zoomlevel
-        newcoll = self.controller.find_collection(name)
-        if newcoll.maxzoom and newcoll.maxzoom < savezoom:
-            savezoom = newcoll.maxzoom
-        if newcoll:
-            self.collection = newcoll
-            self.collection.Debug = self.controller.Debug
-            self.zoom_to(savezoom)
-            # self.force_redraw()
+            if newcoll.maxzoom and newcoll.maxzoom < savezoom:
+                savezoom = newcoll.maxzoom
         else:
-            print("Couldn't find a collection named '%s'" % name)
+            savezoom = -1
 
-    def toggle_show_waypoints(self, widget):
+        self.collection = newcoll
+        if not self.collection:
+            return
+
+        if self.controller:
+            self.collection.Debug = self.controller.Debug
+            if savezoom >= 0:
+                self.zoom_to(savezoom)
+        # self.force_redraw()
+
+    def toggle_show_waypoints(self, widget:Any):
         """Toggle whether waypoints are shown."""
         self.show_waypoints = not self.show_waypoints
         self.force_redraw()
 
-    def toggle_show_labels(self, widget):
+    def toggle_show_labels(self, widget:Any):
         """Toggle whether labels on waypoints are shown."""
         self.show_labels = not self.show_labels
         self.force_redraw()
 
-    def mylocations(self, widget):
+    def mylocations(self, widget:Any):
         """Show the location_select dialog"""
         self.selection_window()
 
@@ -1370,25 +1398,32 @@ but if you want to, contact me and I'll help you figure it out.)
             print("Canceled")
         return False
 
-    def prompt_for_track_file(self, widget):
+    def prompt_for_track_file(self, widget:Any):
         infile = prompt_for_file(title="Open track file",
                                  filter_name="GPX, GeoJSON, KML, KMZ files",
                                  filter_exts=[".gpx", ".json", ".geojson",
                                               ".kml", ".kmz"])
+        if not self.trackpoints:
+            self.trackpoints = TrackPoints()
+
         if infile:
             self.trackpoints.read_track_file(infile)
 
-    def save_all_tracks_as(self, widget):
+    def save_all_tracks_as(self, widget:Any):
         """Prompt for a filename to save all tracks and waypoints."""
         return self.save_tracks_as(widget, False)
 
-    def save_tracks_as(self, widget, select_area=False):
+    def save_tracks_as(self, widget:Any, select_area:bool=False):
         """Prompt for a filename to save all tracks and waypoints,
            then save all tracks we know about.
            (select_area was supposed to let the user drag out an area
            with the mouse, but it doesn't currently work
            and isn't called from anywhere.)
         """
+        if not self.trackpoints:
+            self.show_message("No trackpoints to save")
+            return
+
         dialog = Gtk.FileChooserDialog(title="Save GPX",
                                        action=Gtk.FileChooserAction.SAVE,
                                        buttons=(Gtk.STOCK_CANCEL,
@@ -1440,12 +1475,6 @@ but if you want to, contact me and I'll help you figure it out.)
         if self.controller.Debug:
             print("Saving tracks/waypoints to", outfile)
 
-        if select_area:
-            self.draw_label("Drag out the area you want to save...", 150, 50)
-            self.is_rubberbanding = (self.trackpoints.save_GPX_in_region,
-                                     outfile)
-            return
-
         try:
             loutfile = outfile.lower()
             if loutfile.endswith(".gpx"):
@@ -1458,33 +1487,36 @@ but if you want to, contact me and I'll help you figure it out.)
             print("Couldn't save to", outfile, ":", e)
             print(traceback.format_exc())
 
-    def undo(self, widget=None):
+    def undo(self, widget:Any=None):
         """Undo the last change to trackpoints: for instance,
            splitting a track or deleting early or late points.
         """
-        self.trackpoints.undo()
+        if self.trackpoints:
+            self.trackpoints.undo()
         self.force_redraw()
 
-    def remove_before_mouse(self, widget):
+    def remove_before_mouse(self, widget:Any):
         """Remove any points before the current mouse position."""
         self.mod_track_by_mouse(remove = -1)
 
-    def remove_after_mouse(self, widget):
+    def remove_after_mouse(self, widget:Any):
         """Remove any points after the current mouse position."""
         self.mod_track_by_mouse(remove = 1)
 
-    def split_track_by_mouse(self, widget):
+    def split_track_by_mouse(self, widget:Any):
         """Split a track at the current mouse position."""
         self.mod_track_by_mouse(remove = 0)
 
-    def mod_track_by_mouse(self, remove=0):
+    def mod_track_by_mouse(self, remove:int=0):
         """Split or modify a track at the current mouse location.
            If remove is negative, remove all points in the current track
            before the current one. If positive, remove all points after.
            If remove is zero, split the track into two tracks.
         """
-
         self.force_redraw()
+        if not self.context_x or not self.context_y:
+            print("Eek, mod_track_by_mouse with no context x, y", file=sys.stderr)
+            return
         near_track, near_point, near_waypoint, polygons = \
             self.find_nearest_trackpoint(self.context_x, self.context_y)
 
@@ -1509,8 +1541,11 @@ but if you want to, contact me and I'll help you figure it out.)
 
         self.force_redraw()
 
-    def remove_trackpoint(self, widget):
+    def remove_trackpoint(self, widget:Any):
         """Remove the point nearest the mouse from its track."""
+        if not self.context_x or not self.context_y:
+            print("Eek, remove_trackpoint with no context x, y", file=sys.stderr)
+            return
 
         near_track, near_point, near_waypoint, polygons = \
             self.find_nearest_trackpoint(self.context_x, self.context_y)
@@ -1525,15 +1560,18 @@ but if you want to, contact me and I'll help you figure it out.)
         self.trackpoints.points.remove(self.trackpoints.points[near_point])
         self.force_redraw()
 
-    def show_message(self, msg):
-        """Show a message only briefly.
+    def show_message(self, msg:str):
+        """Show a message temporarily.
            It will disappear as soon as the map is moved or zoomed.
         """
-        self.draw_label(msg, 10, self.win_height/2,
+        self.draw_label(msg, 10, self.win_height//2,
                         color=self.black_color, dropshadow=False)
 
-    def edit_waypoint(self, widget):
+    def edit_waypoint(self, widget:Any):
         """Remove the point nearest the mouse from its track."""
+        if not self.context_x or not self.context_y:
+            print("Eek, edit_waypoint with no context x, y", file=sys.stderr)
+            return
 
         near_track, near_point, near_waypoint, polygons = \
             self.find_nearest_trackpoint(self.context_x, self.context_y)
@@ -1568,8 +1606,13 @@ but if you want to, contact me and I'll help you figure it out.)
             self.trackpoints.waypoints[near_waypoint].name = newname
         self.force_redraw()
 
-    def add_waypoint_by_mouse(self, widget):
+    def add_waypoint_by_mouse(self, widget:Any):
         """Set a new waypoint at the current mouse location"""
+        if not self.cur_lat or not self.cur_lon:
+            print("Eek, add_waypoint_by_mouse without cur lat/lon",
+                  file=sys.stderr)
+            return
+
         # Prompt for a name for the waypoint
         wpname = prompt("New waypoint", name="*")
         if wpname == None:
@@ -1590,17 +1633,17 @@ but if you want to, contact me and I'll help you figure it out.)
                                             waypoint_name=wpname)
         self.force_redraw()
 
-    def set_pin_by_mouse(self, widget):
+    def set_pin_by_mouse(self, widget:Any):
         """Set the pin at the current mouse location"""
         self.pin_lon, self.pin_lat = self.cur_lon, self.cur_lat
         self.force_redraw()
 
-    def set_center_to_pin(self, widget):
+    def set_center_to_pin(self, widget:Any):
         """Set the center at the current pin point"""
         self.center_lon, self.center_lat = self.pin_lon, self.pin_lat
         self.force_redraw()
 
-    def save_location(self, widget):
+    def save_location(self, widget:Any):
         """Save the pinned location.
         """
         comment = ""
@@ -1619,6 +1662,9 @@ but if you want to, contact me and I'll help you figure it out.)
             # name was empty; repeat the prompt dialog
             comment = "Name can't be empty"
 
+        if not self.pin_lon or not self.pin_lat or not self.collection:
+            return
+
         # Add to KnownSites
         self.controller.append_known_site([name, self.pin_lon, self.pin_lat,
                                            self.collection.name,
@@ -1626,7 +1672,7 @@ but if you want to, contact me and I'll help you figure it out.)
 
         self.controller.save_sites()
 
-    def mytracks(self, widget):
+    def mytracks(self, widget:Any):
         """Try to center the loaded trackpoints in the window
            and show the map.
         """
@@ -1637,21 +1683,24 @@ but if you want to, contact me and I'll help you figure it out.)
 
     def trackpoints_center(self):
         """Try to center the loaded trackpoints in the window"""
-        minlon, minlat, maxlon, maxlat = self.trackpoints.get_bounds()
-        self.center_lon = (maxlon + minlon) / 2
-        self.center_lat = (maxlat + minlat) / 2
-        self.cur_lon = self.center_lon
-        self.cur_lat = self.center_lat
+        if not self.trackpoints:
+            return
+        bbox = self.trackpoints.get_bounds()
+        if bbox:
+            self.center_lon = (bbox.maxlon + bbox.minlon) / 2
+            self.center_lat = (bbox.maxlat + bbox.minlat) / 2
+            self.cur_lon = self.center_lon
+            self.cur_lat = self.center_lat
 
-    def cancel_download(self, widget, data=None):
+    def cancel_download(self, widget:Any, data:Any=None):
         """Cancel any pending downloads."""
         self.cancelled = True
 
-    def download_area(self, widget):
+    def download_area(self, widget:Any):
         """Download tiles covering an area. Not well supported
            and can get your client blacklisted.
         """
-        if not self.collection.zoomlevel:
+        if not self.collection or not self.collection.zoomlevel:
             print("Can't download an area for this collection")
             return
 
@@ -1863,8 +1912,10 @@ but if you want to, contact me and I'll help you figure it out.)
     # Drawing-related routines:
     #
 
-    def get_size(self):
+    def get_size(self) -> tuple[int, int]:
         """Return the width and height of the canvas."""
+        if not self.drawing_area:
+            return 0, 0
         return self.drawing_area.get_window().get_geometry()[2:4]
 
     def set_bg_color(self):
@@ -1873,12 +1924,13 @@ but if you want to, contact me and I'll help you figure it out.)
         # self.xgc.foreground = self.xgc.background
         self.set_color(self.black_color)
 
-    def set_color(self, color):
+    def set_color(self, color:Sequence[float]):
         """Change the foreground color, e.g. for drawing text."""
-        # self.xgc.set_rgb_fg_color(color)
-        self.cr.set_source_rgb(*color)
+        if self.cr:
+            self.cr.set_source_rgb(*color)
 
-    def draw_pixbuf(self, pixbuf, x_off, y_off, x, y, w=0, h=0, opacity=1.):
+    def draw_pixbuf(self, pixbuf:Any, x_off:int, y_off:int, x:int, y:int,
+                    w:int=0, h:int=0, opacity:float=1.):
         """Draw the pixbuf at the given position and size,
            starting at the specified offset.
            If width and height are provided, assume the offset
@@ -1886,6 +1938,8 @@ but if you want to, contact me and I'll help you figure it out.)
         """
         # When this is called from draw_map, self.cr should already be set.
         # In most other cases, it isn't and needs to be created.
+        if not self.drawing_area:
+            return
         if not self.cr:
             self.cr = self.drawing_area.get_window().cairo_create()
             # XXX Theoretically would be good to limit the region to
@@ -1926,16 +1980,17 @@ but if you want to, contact me and I'll help you figure it out.)
 
         # paint*() doesn't need rectangle() first,
         # they transfer the whole source region.
-        self.cr.paint_with_alpha(opacity)
+        self.cr.paint_with_alpha(opacity)    # type: ignore
 
-    def draw_marker(self, x, y, opacity=1., color=None):
+    def draw_marker(self, x:int, y:int,
+                    opacity:float=1., color:str|bytes|None=None):
         if not self.marker_svg_bytes:
             with open(self.markerpath, 'rb') as ifp:
                 self.marker_svg_bytes = ifp.read()
         if color:
-            if type(color) is bytes:
+            if isinstance(color, bytes):
                 iconbytes = self.marker_svg_bytes.replace(b'blue', color)
-            elif type(color) is str:
+            elif isinstance(color, str):
                 iconbytes = self.marker_svg_bytes.replace(b'blue',
                                                           color.encode())
             # is it an RGB triple, like a list or tuple?
@@ -1966,7 +2021,8 @@ but if you want to, contact me and I'll help you figure it out.)
         self.draw_pixbuf(pixbuf, marker_xoff, marker_yoff,
                          x, y, 16, 16, opacity)
 
-    def draw_rect_between(self, fill, x1, y1, x2, y2, color=None):
+    def draw_rect_between(self, fill:bool, x1:int, y1:int, x2:int, y2:int,
+                          color:Sequence[float]=[]):
         """Draw a rectangle. between two sets of ordinates,
            which are not necessarily in UL, LR order.
         """
@@ -1974,10 +2030,18 @@ but if you want to, contact me and I'll help you figure it out.)
         miny = min(y1, y2)
         maxx = max(x1, x2)
         maxy = max(y1, y2)
-        self.draw_rectangle(fill, x, y, w, h, color)
+        self.draw_rectangle(fill, minx, miny, maxx-minx, maxy-miny, color)
 
-    def draw_rectangle(self, fill, x, y, w, h, color=None):
+    def draw_rectangle(self, fill:bool, x1:int, y1:int, x2:int, y2:int,
+                          color:Sequence[float]=[]):
         """Draw a rectangle."""
+        if not self.drawing_area:
+            return
+        if not self.cr:
+            self.cr = self.drawing_area.get_window().cairo_create()
+            # Sigh, mypy doesn't believe the previous line
+            if not self.cr:
+                return
         if color:
             if len(color) > 3:
                 self.cr.set_source_rgba(*color)
@@ -1985,15 +2049,23 @@ but if you want to, contact me and I'll help you figure it out.)
                 self.cr.set_source_rgb(*color)
 
         # cr.rectangle tends to die with "TypeError: a float is required"
-        self.cr.rectangle(float(x), float(y), float(w), float(h))
+        self.cr.rectangle(float(x1), float(y1), float(x2-x1), float(y2-y1))
 
         if fill:
             self.cr.fill()
         else:
             self.cr.stroke()
 
-    def draw_line(self, x, y, x2, y2, color=None, linewidth=None):
+    def draw_line(self, x:int, y:int, x2:int, y2:int,
+                  color:ColorTuple|None=None, linewidth:int = 0):
         """Draw a line."""
+        if not self.drawing_area:
+            return
+        if not self.cr:
+            self.cr = self.drawing_area.get_window().cairo_create()
+            # Sigh, mypy doesn't believe the previous line
+            if not self.cr:
+                return
         # print("draw_line", x, y, x2, y2)
 
         if color:
@@ -2006,8 +2078,15 @@ but if you want to, contact me and I'll help you figure it out.)
         self.cr.line_to(x2, y2)
         self.cr.stroke()
 
-    def draw_circle(self, fill, xc, yc, r, color=None):
+    def draw_circle(self, fill:bool, xc:int, yc:int, r:int,
+                    color:Sequence[float]=[]):
         """Draw a circle, filled or not, centered at xc, yc with radius r."""
+        if not self.drawing_area:
+            return
+        if not self.cr:
+            self.cr = self.drawing_area.get_window().cairo_create()
+            if not self.cr:
+                return
         if color:
             self.cr.set_source_rgb(*color)
         self.cr.arc(xc, yc, r, 0, 2*math.pi)
@@ -2015,14 +2094,22 @@ but if you want to, contact me and I'll help you figure it out.)
         if fill:
             self.cr.fill()
 
-    def draw_label(self, labelstring, x, y, color=None, dropshadow=None,
-                   font=None, offsets=None):
+    def draw_label(self, labelstring:str, x:int, y:int,
+                   color:Sequence[float]=[], dropshadow:bool|None=None,
+                   font:Pango.FontDescription|None=None,
+                   offsets:Sequence[int]|None=None):
         """Draw a string at the specified point.
            offsets is an optional tuple specifying where the string will
            be drawn relative to the coordinates passed in;
            for instance, if offsets are (-1, -1) the string will be
            drawn with the bottom right edge at the given x, y.
         """
+        if not self.drawing_area:
+            return
+        if not self.cr:
+            self.cr = self.drawing_area.get_window().cairo_create()
+            if not self.cr:
+                return
         x, y = int(x), int(y)
         if not color:
             color = self.black_color
@@ -2034,9 +2121,6 @@ but if you want to, contact me and I'll help you figure it out.)
                 dropshadow = False
             else:
                 dropshadow = True
-
-        if not self.cr:
-            self.cr = self.drawing_area.get_window().cairo_create()
 
         layout = self.drawing_area.create_pango_layout(str(labelstring))
         layout.set_font_description(font)
@@ -2087,17 +2171,24 @@ but if you want to, contact me and I'll help you figure it out.)
         # self.cr.restore()
 
     @staticmethod
-    def load_image_from_file(filename):
+    def load_image_from_file(filename:str):
         pixbuf = GdkPixbuf.Pixbuf.new_from_file(filename)
         return pixbuf
 
-    def draw_string_scale(self, x, y, s, whichfont=None):
+    def draw_string_scale(self, x:int, y:int, s:str, whichfont:str|None=None):
         """Draw a string at the specified location.
            If x or y is negative, we'll draw from the right or bottom edge.
            If whichfont is "waypoint" it'll be a little bigger and italic;
            if "attribution" even bigger and also italic;
            if it's "select" it'll be a lot bigger.
         """
+        if not self.drawing_area:
+            return
+        if not self.cr:
+            self.cr = self.drawing_area.get_window().cairo_create()
+            if not self.cr:
+                return
+
         # layout = self.drawing_area.create_pango_layout(s)
         layout = PangoCairo.create_layout(self.cr)
         layout.set_text(s, -1)
@@ -2131,6 +2222,9 @@ but if you want to, contact me and I'll help you figure it out.)
     # XXX THIS IS BROKEN, code assumes start_lon/start_lat but has center_.
     def save_as(self):
         """Save a static map. Somewhat BROKEN, needs rewriting."""
+
+        if not self.collection:
+            return
 
         file_list = ""
 
@@ -2171,7 +2265,7 @@ but if you want to, contact me and I'll help you figure it out.)
         self.width = allocation.width
         self.height = allocation.height
 
-    def draw_handler(self, widget, cr):
+    def draw_handler(self, widget:Gtk.Widget, cr:cairo.Context):
         if not self.collection:
             self.init_message()
             return
@@ -2183,7 +2277,7 @@ but if you want to, contact me and I'll help you figure it out.)
         #     draw_fcn()
         #     self.draw_functions.remove(draw_fcn)
 
-    def key_press_event(self, widget, event):
+    def key_press_event(self, widget:Gtk.Widget, event:Gdk.EventKey) -> bool:
         """Handle key presses."""
         if event.string == "q":
             self.graceful_exit()
@@ -2194,27 +2288,33 @@ but if you want to, contact me and I'll help you figure it out.)
             return True
         elif event.string == "+" or event.string == "=":
             self.zoom(amount=1)
-            if self.controller.Debug and hasattr(self.collection, 'zoomlevel'):
+            if self.controller.Debug and \
+               self.collection and hasattr(self.collection, 'zoomlevel'):
                 print("zoomed in to", self.collection.zoomlevel)
         elif event.string == "-":
             self.zoom(amount=-1)
-            if self.controller.Debug and hasattr(self.collection, 'zoomlevel'):
+            if self.controller.Debug and \
+               self.collection and hasattr(self.collection, 'zoomlevel'):
                 print("zoomed out to", self.collection.zoomlevel)
         elif event.keyval == Gdk.KEY_Left:
-            self.center_lon -= \
-                float(self.collection.img_width) / self.collection.xscale
+            if self.collection:
+                self.center_lon -= \
+                    float(self.collection.img_width) / self.collection.xscale
             self.gps_centered = False
         elif event.keyval == Gdk.KEY_Right:
-            self.center_lon += \
-                float(self.collection.img_width) / self.collection.xscale
+            if self.collection:
+                self.center_lon += \
+                    float(self.collection.img_width) / self.collection.xscale
             self.gps_centered = False
         elif event.keyval == Gdk.KEY_Up:
-            self.center_lat += \
-                float(self.collection.img_height) / self.collection.yscale
+            if self.collection:
+                self.center_lat += \
+                    float(self.collection.img_height) / self.collection.yscale
             self.gps_centered = False
         elif event.keyval == Gdk.KEY_Down:
-            self.center_lat -= \
-                float(self.collection.img_height) / self.collection.yscale
+            if self.collection:
+                self.center_lat -= \
+                    float(self.collection.img_height) / self.collection.yscale
             self.gps_centered = False
         elif event.keyval == Gdk.KEY_space:
             self.set_center_to_pin(None)
@@ -2245,10 +2345,12 @@ but if you want to, contact me and I'll help you figure it out.)
         self.force_redraw()
         return True
 
-    def map_bounds(self):
+    def map_bounds(self) -> tuple[float, float, float, float]:
         """Return the extents of the current map in geographic coordinates:
            minlon, maxlon, minlat, maxlat
         """
+        if not self.collection:
+            return 0., 0., 0., 0.
         halfwidth = self.win_width / self.collection.xscale / 2
         halfheight = self.win_height / self.collection.yscale / 2
         return (self.center_lon - halfwidth,
@@ -2256,25 +2358,33 @@ but if you want to, contact me and I'll help you figure it out.)
                 self.center_lat - halfheight,
                 self.center_lat + halfheight)
 
-    def xy2coords(self, x, y, xscale=None, yscale=None):
+    def xy2coords(self, x:int, y:int,
+                  xscale:float|None=None, yscale:float|None=None) \
+            -> tuple[float, float]:
         """Convert pixels to longitude/latitude."""
+        if not self.collection:
+            raise RuntimeError("Can't convert coordinates without a collection")
         # collection.x_scale is in pixels per degree.
         if not xscale:
             xscale = self.collection.xscale
         if not yscale:
             yscale = self.collection.yscale
+        if not xscale or not yscale:
+            raise RuntimeError("Can't convert coordinates without X/Y scale")
         return (self.center_lon -
                 float(self.win_width / 2 - x) / xscale,
                 self.center_lat +
                 float(self.win_height / 2 - y) / yscale)
 
-    def coords2xy(self, lon, lat):
+    def coords2xy(self, lon:float, lat:float) -> tuple[int, int]:
         """Convert lon/lat to pixels."""
+        if not self.collection:
+            raise RuntimeError("Can't convert coordinates without a collection")
         return self.collection.latlon2xy(lat, lon,
                                          self.center_lat, self.center_lon,
                                          self.win_width, self.win_height)
 
-    def drag_event(self, widget, event):
+    def drag_event(self, widget:Gtk.Widget, event:Gdk.EventMotion) -> bool:
         """Move the map as the user drags."""
 
         # event.state is <flags GDK_BUTTON1_MASK of type Gdk.ModifierType>
@@ -2306,27 +2416,11 @@ but if you want to, contact me and I'll help you figure it out.)
             self.y_start_drag = y
             self.is_dragging = True
 
-        # Rubberbanding doesn't currently work, and there is not Gdk.XOR
-        # if self.is_rubberbanding:
-        #     # Draw the new box:
-        #     self.xgc.function = Gdk.XOR
-        #     self.set_color(self.white_color)
-        #     if self.x_last_drag and self.y_last_drag:
-        #         self.draw_rect_between(False,
-        #                                self.x_start_drag, self.y_start_drag,
-        #                                self.x_last_drag, self.y_last_drag)
-        #     self.draw_rect_between(False,
-        #                            self.x_start_drag, self.y_start_drag,
-        #                            x, y)
-        #     self.x_last_drag = x
-        #     self.y_last_drag = y
-        #     return True
-
         self.gps_centered = False
         self.move_to(x, y, widget)
         return True
 
-    def move_to(self, x, y, widget):
+    def move_to(self, x:int, y:int, widget:Gtk.Widget):
         """Move the map, e.g. during a mouse drag."""
         # traceback.print_stack()
         # print("=======")
@@ -2334,6 +2428,8 @@ but if you want to, contact me and I'll help you figure it out.)
         # Has the position changed enough to redraw?
         if not widget.drag_check_threshold(self.x_start_drag, self.y_start_drag,
                                            x, y):
+            return
+        if not self.collection or not self.trackpoints:
             return
 
         dx = x - self.x_start_drag
@@ -2346,16 +2442,18 @@ but if you want to, contact me and I'll help you figure it out.)
         self.x_start_drag = x
         self.y_start_drag = y
 
-    def click_draw(self, widget, event):
-        """Handle mouse button presses when in drawing mode"""
+    def click_draw(self, widget:Gtk.Widget, event:Gdk.EventButton) -> bool:
+        """Handle a click to add a new trackpoint"""
+        if not self.trackpoints:
+            self.trackpoints = TrackPoints()
         if event.button != 1:
             print("We only handle button 1 so far when drawing tracks.")
             return False
 
         lon, lat = self.xy2coords(event.x, event.y)
 
-        self.trackpoints.handle_track_point(lat, lon, timestamp=0,
-                                            waypoint_name=None)
+        self.trackpoints.handle_track_point(lat, lon, timestamp=None,
+                                            waypoint_name=False)
 
         # XXX Preferably, just draw the line ourselves,
         # and figure it'll get drawn nicely later when the map needs to redraw.
@@ -2364,7 +2462,7 @@ but if you want to, contact me and I'll help you figure it out.)
 
         return True
 
-    def mousepress(self, widget, event):
+    def mousepress(self, widget:Gtk.Widget, event:Gdk.EventButton) -> bool:
         """Handle mouse button presses"""
 
         # We're either about to add a new timeout, or not time out
@@ -2373,6 +2471,10 @@ but if you want to, contact me and I'll help you figure it out.)
         if self.press_timeout:
             GLib.source_remove(self.press_timeout)
             self.press_timeout = None
+
+        # Missing drawing_area can never happen, here only to keep mypy happy
+        if not self.drawing_area or not self.collection:
+            return False
 
         # Was it a right click?
         if event.button == 3:
@@ -2400,10 +2502,13 @@ but if you want to, contact me and I'll help you figure it out.)
         self.force_redraw()
         return True
 
-    def longpress(self):
+    def longpress(self) -> bool:
         """Handle longpress, for running on tablets.
            Hasn't been tested in a long time.
         """
+        # Can't happen, here only for mypy
+        if not self.drawing_area:
+            return False
         if self.press_timeout:
             GLib.source_remove(self.press_timeout)
             self.press_timeout = None
@@ -2412,37 +2517,17 @@ but if you want to, contact me and I'll help you figure it out.)
         self.context_menu(None)
         return True
 
-    def mouserelease(self, widget, event):
+    def mouserelease(self, widget:Gtk.Widget, event:Gdk.EventButton) -> bool:
         """Handle button releases."""
+
+        if not self.controller or not self.collection:
+            return False
 
         # print("Setting context coords to", self.context_x, self.context_y)
         if self.press_timeout:
             GLib.source_remove(self.press_timeout)
             self.press_timeout = None
             # return False
-
-        if self.is_rubberbanding:
-            # is_rubberbanding is a list or tuple,
-            # where the first item is the callback function to call.
-            # and everything else is the arguments to pass.
-            # The function will be called with args:
-            # (start_x, start_y, end_x, end_y, other_args...)
-
-            self.xgc.function = Gdk.COPY
-
-            lon1, lat1 = self.xy2coords(self.x_start_drag, self.y_start_drag)
-            lon2, lat2 = self.xy2coords(event.x, event.y)
-
-            self.is_rubberbanding[0](lon1, lat1, lon2, lat2,
-                                     *self.is_rubberbanding[1:])
-            self.is_rubberbanding = False
-            self.is_dragging = False
-            self.x_last_drag = None
-            self.y_last_drag = None
-
-            self.force_redraw()
-
-            return True
 
         if self.is_dragging:
             self.is_dragging = False
@@ -2560,7 +2645,7 @@ but if you want to, contact me and I'll help you figure it out.)
         """Do nothing."""
         return True
 
-    def graceful_exit(self, extra=None):
+    def graceful_exit(self, extra:Any=None):
         """Clean up the window and exit.
            The "extra" argument is so it can be calld from GTK callbacks.
         """
@@ -2659,15 +2744,18 @@ but if you want to, contact me and I'll help you figure it out.)
         self.graceful_exit()
         return GLib.SOURCE_REMOVE
 
-    def show_track_charts(self, widget):
+    def show_track_charts(self, widget:Gtk.Widget):
         # First, collect all the data, since there's no point
         # if there isn't any data to show.
+        if not self.context_x or not self.context_y:
+            self.show_message("Which track?")
+            return
         near_track, near_point, near_waypoint, polygons = \
             self.find_nearest_trackpoint(self.context_x, self.context_y)
 
         # near_track is an index and can be zero, so test against None
         if near_track is None:
-            print("Which track?", file=sys.stderr)
+            self.show_message("Which track?")
             return
 
         if not isinstance(self.trackpoints.points[near_track], GeoPoint):
@@ -2708,7 +2796,7 @@ but if you want to, contact me and I'll help you figure it out.)
 
         GLib.timeout_add(750, self.read_from_chart_queue)
 
-    def read_from_chart_queue(self):
+    def read_from_chart_queue(self) -> bool:
         """Listen for messages from a chart window. Upon seeing one,
            show the nearest trackpoint in the map window.
         """
