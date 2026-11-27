@@ -516,7 +516,7 @@ but if you want to, contact me and I'll help you figure it out.)
         self.collection.draw_attribution(self)
 
         # draw pin
-        if self.pin:
+        if self.pin and self.pin_lon and self.pin_lat:
             pin_x, pin_y = self.coords2xy(self.pin_lon, self.pin_lat)
             self.draw_pixbuf(self.pin, 0, 0, pin_x, pin_y, -1, -1)
 
