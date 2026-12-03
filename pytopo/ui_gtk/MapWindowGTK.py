@@ -2769,7 +2769,6 @@ but if you want to, contact me and I'll help you figure it out.)
             return
 
         # Now give the user a choice of what data they want to see
-        # for key in datadics:
         chosen_keys = chart_chooser_dialog(datadics.keys())
         if not chosen_keys:
             return

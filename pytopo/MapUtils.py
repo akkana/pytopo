@@ -157,7 +157,7 @@ def to_decimal_degrees_charsmatched(coordstr:str, degformat:str="DD") \
         r"([0-9]{1,3})(.[0-9]+)?\s*(?:\"|s|sec)\s*([NSEW])?"
     m = re.match(coord_pat, coordstr)
     if not m:
-        raise ValueError("Can't parse '%s' as a coordinate" % coord)
+        raise ValueError("Can't parse '%s' as a coordinate" % coordstr)
 
     direc1, deg, mins, secs, subsecs, direc2 = m.groups()
     if direc1 and direc2 and direc1 != direc2:

@@ -474,6 +474,14 @@ to standard output.
                 args = args[1:]
                 continue
 
+            # We know it's not a file that exists. Is it something that seems
+            # like it ought to be a filename?
+            larg = args[0].lower()
+            if larg.endswith('.gpx') or larg.endswith('json') or '.km' in larg:
+                print(args[0],
+                      "looks like a filename, but that file doesn't exist")
+                self.miniUsage()
+
             # Doesn't match a known site. Maybe the args are coordinates?
             try:
                 if len(args) == 1:
@@ -516,7 +524,7 @@ to standard output.
                 continue
 
             except ValueError:
-                print("Couldn't parse coordinates")
+                print("Didn't understand the arguments")
                 self.miniUsage()
 
             # If we get here, we still have an argument but it doesn't

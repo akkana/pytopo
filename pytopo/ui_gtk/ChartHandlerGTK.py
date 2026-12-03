@@ -20,7 +20,7 @@ import cairo
 
 import queue
 
-from math import pi, log10, ceil
+from math import pi, log10, ceil, floor
 
 from datetime import datetime, timedelta, UTC
 
@@ -288,8 +288,8 @@ class ChartHandlerGTK:
 
         def chartdata(d):
             """0 at bottom, not top, scaled to data"""
-            return (chartheight + TOPMARGIN
-                    - ((d - chartmin) * chartheight/(datamax-chartmin)))
+            return int(chartheight + TOPMARGIN
+                       - ((d - chartmin) * chartheight/(datamax-chartmin)))
 
         for valnum, key in enumerate(chart['vals'].keys()):
             vals = chart['vals'][key]
@@ -377,6 +377,10 @@ class ChartHandlerGTK:
                 continue
             self.show_text(str(i), LEFTMARGIN-3, chartdata(i) + 7, cr,
                            ALIGN_RIGHT, ALIGN_CENTER)
+        if datamin < 0.:
+            for i in range(0, floor(datamin), -round(ystep)):
+                self.show_text(str(i), LEFTMARGIN-3, chartdata(i) + 7, cr,
+                               ALIGN_RIGHT, ALIGN_CENTER)
 
         # Draw horizontal grid lines with vertical spacing of ystep or ystep/2
         if ystep % 2:
@@ -388,9 +392,18 @@ class ChartHandlerGTK:
         for i in range(0, ceil(datamax), gridspacing):
             if i < chartmin:
                 continue
-            cr.move_to(LEFTMARGIN, chartdata(i) + 3)
+            cr.move_to(LEFTMARGIN, chartdata(i))
             cr.line_to(chartx(chartwidth), chartdata(i))
             cr.stroke()
+
+        # Does Y go below zero?
+        if datamin < 0.:
+            for i in range(0, floor(datamin), -gridspacing):
+                if i < chartmin:
+                    continue
+                cr.move_to(LEFTMARGIN, chartdata(i) + 3)
+                cr.line_to(chartx(chartwidth), chartdata(i))
+                cr.stroke()
 
         # How many minutes does it span?
         totmins = (times[-1] - times[0]).seconds // 60

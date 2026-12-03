@@ -64,6 +64,7 @@ def statistics(trackpoints: TrackPoints, halfwin:int, beta:float, metric:bool,
     distances = []
     gpxspeeds = []
     calcspeeds = []
+    grades = []
 
     missing_times = False
 
@@ -84,6 +85,7 @@ def statistics(trackpoints: TrackPoints, halfwin:int, beta:float, metric:bool,
         global total_climb, this_climb, this_climb_start, lastele
 
         if lastele and lastele >= 0:             # Not the first call
+            grades.append(ele - lastele)
             if ele > lastele:                    # Climbed since last step
                 if this_climb == 0:
                     this_climb_start = lastele
@@ -97,6 +99,8 @@ def statistics(trackpoints: TrackPoints, halfwin:int, beta:float, metric:bool,
                     # probably an artifact like taking the GPS out of its
                     # case or getting off the bike or something. Reset.
                     this_climb = 0.
+        else:
+            grades.append(None)
         lastele = ele
 
     for pt in trackpoints.points[startpt:]:
@@ -231,6 +235,9 @@ def speed_from_positions(t, lat, lon, k=2):
 
                 if ele:
                     accumulate_climb(ele)
+                else:
+                    grades.append(None)
+
 
             else:
                 # If we're considered stopped, don't update lastlat/lastlon.
@@ -306,6 +313,7 @@ def speed_from_positions(t, lat, lon, k=2):
     if moving_time:
         out['Average moving speed'] = total_dist * 60 * 60 / moving_time.seconds
     out['Distances'] = distances
+    out['Grade'] = grades
     if eles:
         out['Elevations'] = eles
         if smoothed_eles is not None and len(smoothed_eles):
@@ -571,7 +579,7 @@ def collect_stats(trackpoints:TrackPoints, near_track:int, use_metric:bool):
     # Don't use these times for the next section, though; separate data files
     # may have their own list of times separate from the ones in the GPX.
 
-    # Speeds, from trackstats.
+    # Speeds
     stats = statistics(trackpoints,
                        0, 80, use_metric,
                        startpt=near_track,
@@ -604,6 +612,21 @@ def collect_stats(trackpoints:TrackPoints, near_track:int, use_metric:bool):
         if 'GPS Speeds (raw)' in stats:
             datadics['Raw Speed']['vals']['GPS Speeds (raw)'] = \
                 stats['GPS Speeds (raw)']
+
+    if 'Grade' in stats:
+        datadics['grade'] = {
+            'chartlabel': 'Grade',
+            'ylabel': 'grade',
+            'times': [],     # XXX make it sparse filtering out None
+            'vals': { 'grade': [] },
+            'charttype': 'line',
+        }
+        for t, grade in zip(times, stats['Grade']):
+            if t and grade:
+                datadics['grade']['times'].append(t)
+                datadics['grade']['vals']['grade'].append(grade)
+    else:
+        print("no grade in stats keys:", stats.keys())
 
     if datafile:
         import csv
