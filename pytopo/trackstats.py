@@ -238,7 +238,6 @@ def speed_from_positions(t, lat, lon, k=2):
                 else:
                     grades.append(None)
 
-
             else:
                 # If we're considered stopped, don't update lastlat/lastlon.
                 # We'll calculate distance from the first stopped point.
@@ -614,17 +613,21 @@ def collect_stats(trackpoints:TrackPoints, near_track:int, use_metric:bool):
                 stats['GPS Speeds (raw)']
 
     if 'Grade' in stats:
-        datadics['grade'] = {
+        datadics['Calculated grade'] = {
             'chartlabel': 'Grade',
-            'ylabel': 'grade',
+            'ylabel': 'Calculated grade',
             'times': [],     # XXX make it sparse filtering out None
-            'vals': { 'grade': [] },
+            'vals': { 'Calculated grade': [] },
             'charttype': 'line',
         }
         for t, grade in zip(times, stats['Grade']):
             if t and grade:
-                datadics['grade']['times'].append(t)
-                datadics['grade']['vals']['grade'].append(grade)
+                datadics['Calculated grade']['times'].append(t)
+                datadics['Calculated grade']['vals']['Calculated grade'] \
+                    .append(grade)
+        datadics['Calculated grade']['vals']['Despiked grade'], mask \
+            = hampel_despike(
+                datadics['Calculated grade']['vals']['Calculated grade'])
     else:
         print("no grade in stats keys:", stats.keys())
 
