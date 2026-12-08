@@ -64,7 +64,7 @@ def statistics(trackpoints: TrackPoints, halfwin:int, beta:float, metric:bool,
     distances = []
     gpxspeeds = []
     calcspeeds = []
-    grades = []
+    grades:list[float|None] = []
 
     missing_times = False
 

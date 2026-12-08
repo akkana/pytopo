@@ -2022,7 +2022,7 @@ but if you want to, contact me and I'll help you figure it out.)
                          x, y, 16, 16, opacity)
 
     def draw_rect_between(self, fill:bool, x1:int, y1:int, x2:int, y2:int,
-                          color:Sequence[float]=[]):
+                          color:ColorTuple|None=None):
         """Draw a rectangle. between two sets of ordinates,
            which are not necessarily in UL, LR order.
         """
