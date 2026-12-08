@@ -2032,8 +2032,8 @@ but if you want to, contact me and I'll help you figure it out.)
         maxy = max(y1, y2)
         self.draw_rectangle(fill, minx, miny, maxx-minx, maxy-miny, color)
 
-    def draw_rectangle(self, fill:bool, x1:int, y1:int, x2:int, y2:int,
-                          color:Sequence[float]=[]):
+    def draw_rectangle(self, fill:bool, x:int, y:int, w:int, h:int,
+                       color:ColorTuple|None=None):
         """Draw a rectangle."""
         if not self.drawing_area:
             return
@@ -2049,7 +2049,7 @@ but if you want to, contact me and I'll help you figure it out.)
                 self.cr.set_source_rgb(*color)
 
         # cr.rectangle tends to die with "TypeError: a float is required"
-        self.cr.rectangle(float(x1), float(y1), float(x2-x1), float(y2-y1))
+        self.cr.rectangle(float(x), float(y), float(w), float(h))
 
         if fill:
             self.cr.fill()
@@ -2429,7 +2429,7 @@ but if you want to, contact me and I'll help you figure it out.)
         if not widget.drag_check_threshold(self.x_start_drag, self.y_start_drag,
                                            x, y):
             return
-        if not self.collection or not self.trackpoints:
+        if not self.collection:
             return
 
         dx = x - self.x_start_drag
